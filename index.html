@@ -1,0 +1,1664 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Виджет расписания уроков</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    #widget-card {
+      transition: background 0.4s ease;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body id="page-body" class="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-start sm:justify-center p-3 sm:p-4 selection:bg-amber-500/30">
+
+  <!-- =========================================================
+       ОСНОВНОЙ ВИДЖЕТ (векторное масштабирование в em для HD-чёткости)
+       ========================================================= -->
+  <main id="widget-wrapper" class="w-full max-w-[420px]">
+    <div
+      id="widget-card"
+      class="relative w-full rounded-[1.75em] p-[1.15em] shadow-2xl overflow-hidden border border-white/15"
+      style="background: linear-gradient(135deg, #c2924a 0%, #8a6026 55%, #5c3d15 100%); font-size: 16px;"
+    >
+      <!-- Лёгкий стеклянный блик -->
+      <div id="widget-gloss" class="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/15 via-transparent to-black/20 rounded-[1.75em]"></div>
+
+      <div class="relative z-10 grid grid-cols-12 gap-[0.75em] items-stretch">
+        <!-- Левая часть: текущий / следующий урок -->
+        <div class="col-span-7 flex flex-col justify-between min-w-0">
+          <!-- Верхняя строка статуса + метка временных правок -->
+          <div class="flex items-center gap-[0.4em] mb-[0.55em] min-w-0">
+            <div id="status-label" class="text-[0.68em] font-bold tracking-wider uppercase text-white/85 truncate">
+              СЛЕДУЮЩИЙ УРОК
+            </div>
+            <span
+              id="override-badge"
+              class="hidden shrink-0 px-[0.45em] py-[0.15em] rounded-[0.4em] bg-white/20 text-[0.56em] font-bold uppercase tracking-wide text-white"
+              title="Есть временные изменения на эту неделю"
+            >
+              изм.
+            </span>
+          </div>
+
+          <!-- Иконка + название предмета + номер урока/кабинет -->
+          <div class="flex items-center gap-[0.65em] mb-[0.8em]">
+            <div
+              class="w-[2.9em] h-[2.9em] shrink-0 rounded-[0.95em] bg-white/15 border border-white/15 flex items-center justify-center shadow-inner backdrop-blur-sm"
+            >
+              <span id="main-emoji" class="text-[1.45em] leading-none">✍️</span>
+            </div>
+            <div class="min-w-0">
+              <div id="main-subject" class="text-[1.12em] font-extrabold leading-tight text-white truncate">
+                Русский язык
+              </div>
+              <div
+                id="main-meta"
+                class="inline-block mt-[0.3em] px-[0.65em] py-[0.18em] rounded-full bg-black/20 text-[0.68em] font-medium text-white/90 truncate max-w-full"
+              >
+                1 урок
+              </div>
+            </div>
+          </div>
+
+          <!-- Время звонка и обратный отсчёт -->
+          <div class="mt-auto">
+            <div id="main-time" class="text-[1.62em] font-extrabold tracking-tight leading-none text-white">
+              13:10 – 13:50
+            </div>
+            <div id="main-substatus" class="text-[0.82em] font-medium text-white/85 mt-[0.32em] truncate">
+              Через 15 мин
+            </div>
+
+            <!-- Точки прогресса по урокам дня -->
+            <div id="progress-dots" class="flex items-center gap-[0.38em] mt-[0.75em] flex-wrap"></div>
+          </div>
+        </div>
+
+        <!-- Правая часть: блок "ДАЛЬШЕ" -->
+        <div class="col-span-5 bg-black/20 border border-white/10 rounded-[1.05em] p-[0.72em] flex flex-col backdrop-blur-sm min-w-0">
+          <div class="text-[0.62em] font-bold tracking-wider uppercase text-white/75 mb-[0.55em]">
+            ДАЛЬШЕ
+          </div>
+          <div id="next-list" class="flex flex-col gap-[0.52em] justify-center flex-1"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- =========================================================
+       ПАНЕЛЬ НАСТРОЕК, ОБЛАЧНОЙ СИНХРОНИЗАЦИИ И РЕДАКТОРА
+       ========================================================= -->
+  <section id="controls-panel" class="w-full max-w-[420px] mt-4 bg-slate-900/95 border border-slate-800 rounded-3xl p-4 shadow-xl space-y-4">
+
+    <!-- Переключатель вкладок -->
+    <div class="grid grid-cols-3 gap-1 bg-slate-950/80 p-1 rounded-2xl border border-slate-800">
+      <button
+        id="tab-editor"
+        type="button"
+        class="py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer bg-amber-500 text-slate-950 shadow"
+      >
+        ✏️ Уроки
+      </button>
+      <button
+        id="tab-sync"
+        type="button"
+        class="relative py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer text-slate-400 hover:text-white"
+      >
+        ☁️ Синхр.
+        <span id="sync-tab-dot" class="hidden absolute top-1.5 right-2 w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+      </button>
+      <button
+        id="tab-sim"
+        type="button"
+        class="py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer text-slate-400 hover:text-white"
+      >
+        ⚙️ Виджет
+      </button>
+    </div>
+
+    <!-- Мини-плашка статуса облака (видна при подключённой синхронизации) -->
+    <div id="cloud-mini-bar" class="hidden flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-[11px]">
+      <span id="cloud-mini-text" class="text-emerald-300 font-medium truncate">☁️ Облако подключено</span>
+      <button
+        id="btn-quick-pull"
+        type="button"
+        class="shrink-0 px-2 py-0.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 font-semibold transition cursor-pointer"
+      >
+        Обновить
+      </button>
+    </div>
+
+    <!-- ВКЛАДКА 1: РЕДАКТОР УРОКОВ (отмены, порядок, замены) -->
+    <div id="panel-editor" class="space-y-3.5">
+
+      <!-- Выбор области изменений: только на эту неделю или навсегда -->
+      <div class="bg-slate-800/70 rounded-2xl p-2.5 border border-slate-700/60 space-y-2">
+        <div class="grid grid-cols-2 gap-1.5">
+          <button
+            id="scope-week"
+            type="button"
+            class="py-2 px-2.5 rounded-xl text-[11px] font-semibold transition cursor-pointer bg-amber-500/20 text-amber-300 border border-amber-500/40"
+          >
+            📅 Только эта неделя
+          </button>
+          <button
+            id="scope-base"
+            type="button"
+            class="py-2 px-2.5 rounded-xl text-[11px] font-semibold transition cursor-pointer bg-slate-900/60 text-slate-400 border border-transparent hover:text-slate-200"
+          >
+            📌 Основное (навсегда)
+          </button>
+        </div>
+        <p id="scope-hint" class="text-[11px] text-slate-400 leading-snug px-1">
+          Отмены и перестановки действуют <span class="text-amber-300 font-medium">только до конца этой недели</span> и автоматически сбросятся в понедельник.
+        </p>
+      </div>
+
+      <!-- Выбор дня недели (Пн - Пт) -->
+      <div class="flex items-center justify-between gap-1.5" id="editor-days"></div>
+
+      <!-- Заголовок списка уроков дня + кнопка сброса -->
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <div class="min-w-0">
+          <h3 id="editor-day-title" class="text-sm font-bold text-white truncate">Понедельник</h3>
+          <p id="editor-day-subtitle" class="text-[11px] text-slate-400 truncate">Обычное расписание</p>
+        </div>
+        <button
+          id="btn-reset-day"
+          type="button"
+          class="hidden shrink-0 text-[11px] px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 font-medium transition cursor-pointer"
+        >
+          Сбросить день
+        </button>
+      </div>
+
+      <!-- Список уроков выбранного дня -->
+      <div id="editor-lessons-list" class="space-y-2 max-h-[340px] overflow-y-auto pr-0.5"></div>
+
+      <!-- Форма добавления нового/заменяющего урока -->
+      <div class="bg-slate-800/50 border border-slate-700/60 rounded-2xl p-3 space-y-2.5">
+        <div class="text-[11px] font-semibold text-slate-300">Добавить урок / замену</div>
+        <div class="grid grid-cols-12 gap-2">
+          <select
+            id="add-slot"
+            class="col-span-4 bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+          >
+            <option value="0">0 ур. (12:20)</option>
+            <option value="1" selected>1 ур. (13:10)</option>
+            <option value="2">2 ур. (14:00)</option>
+            <option value="3">3 ур. (14:50)</option>
+            <option value="4">4 ур. (15:40)</option>
+            <option value="5">5 ур. (16:25)</option>
+            <option value="6">6 ур. (17:10)</option>
+          </select>
+          <input
+            id="add-subject"
+            type="text"
+            list="subjects-datalist"
+            placeholder="Предмет..."
+            class="col-span-5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+          />
+          <input
+            id="add-room"
+            type="text"
+            placeholder="Каб."
+            class="col-span-3 bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+          />
+        </div>
+        <button
+          id="btn-add-lesson"
+          type="button"
+          class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition cursor-pointer"
+        >
+          + Добавить урок в этот день
+        </button>
+      </div>
+    </div>
+
+    <!-- ВКЛАДКА 2: ОБЛАЧНАЯ СИНХРОНИЗАЦИЯ (GitHub Gist) -->
+    <div id="panel-sync" class="hidden space-y-3.5">
+      <div class="bg-sky-500/10 border border-sky-500/30 rounded-2xl p-3 space-y-1.5">
+        <div class="text-xs font-bold text-sky-300">☁️ Синхронизация Chrome ↔ AnyWidget</div>
+        <p class="text-[11px] text-slate-300 leading-snug">
+          Меняй и отменяй уроки в обычном браузере (Chrome), а виджет в <b>AnyWidget</b> сам подтянет всё из твоего облака на GitHub. Токен хранится только у тебя в браузере и <b>не попадает</b> в ссылку виджета.
+        </p>
+      </div>
+
+      <!-- Блок подключения (показывается, когда облако ещё не настроено) -->
+      <div id="sync-setup-box" class="space-y-3">
+        <div class="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-3 space-y-2.5">
+          <div class="text-[11px] font-bold text-white">Шаг 1. Получи ключ на GitHub (15 секунд)</div>
+          <p class="text-[11px] text-slate-400 leading-snug">
+            Нажми кнопку ниже — откроется GitHub с уже отмеченной галочкой <code class="text-amber-300">gist</code>. Просто пролистай вниз, нажми зелёную <b>Generate token</b> и скопируй ключ (<code class="text-slate-300">ghp_...</code>).
+          </p>
+          <a
+            href="https://github.com/settings/tokens/new?scopes=gist&description=UrokiWidgetSync"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="block w-full text-center py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-950 border border-slate-600 text-xs font-bold text-amber-300 transition"
+          >
+            🔑 Открыть GitHub и создать ключ ↗
+          </a>
+        </div>
+
+        <div class="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-3 space-y-2.5">
+          <div class="text-[11px] font-bold text-white">Шаг 2. Вставь ключ и включи облако</div>
+          <div>
+            <label for="sync-token-input" class="block text-[10px] text-slate-400 mb-1">GitHub Token (обязательно для редактирования)</label>
+            <input
+              id="sync-token-input"
+              type="password"
+              autocomplete="off"
+              placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+              class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+            />
+          </div>
+          <div>
+            <label for="sync-gist-input" class="block text-[10px] text-slate-400 mb-1">ID существующего облака (оставь пустым — создастся само)</label>
+            <input
+              id="sync-gist-input"
+              type="text"
+              autocomplete="off"
+              placeholder="Необязательно, если подключаешь впервые"
+              class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+            />
+          </div>
+          <button
+            id="btn-connect-cloud"
+            type="button"
+            class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition cursor-pointer"
+          >
+            ☁️ Создать облако и подключить
+          </button>
+        </div>
+      </div>
+
+      <!-- Блок активной синхронизации -->
+      <div id="sync-active-box" class="hidden space-y-3">
+        <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-emerald-300">✅ Облако активно</span>
+            <span id="sync-mode-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 font-semibold">Запись + чтение</span>
+          </div>
+          <div id="sync-detailed-status" class="text-[11px] text-slate-300">Все изменения сохраняются автоматически</div>
+          <div class="text-[10px] text-slate-400 break-all">
+            ID облака: <code id="sync-gist-id-label" class="text-amber-300"></code>
+          </div>
+        </div>
+
+        <!-- Готовая ссылка для AnyWidget -->
+        <div class="bg-slate-800/70 border border-slate-700/60 rounded-2xl p-3 space-y-2">
+          <div class="text-[11px] font-bold text-white">Ссылка для AnyWidget (вставь один раз):</div>
+          <input
+            id="anywidget-sync-url"
+            type="text"
+            readonly
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-[11px] text-amber-300 font-mono focus:outline-none"
+          />
+          <button
+            id="btn-copy-widget-url"
+            type="button"
+            class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition cursor-pointer"
+          >
+            📋 Скопировать ссылку для AnyWidget
+          </button>
+          <p class="text-[10px] text-slate-400 leading-snug">
+            Вставь эту ссылку в AnyWidget один раз. Дальше просто меняй уроки в Chrome — виджет обновится сам (или по кнопке обновления на виджете).
+          </p>
+        </div>
+
+        <!-- Ручное управление облаком -->
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            id="btn-cloud-pull"
+            type="button"
+            class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold transition cursor-pointer"
+          >
+            ⬇️ Загрузить
+          </button>
+          <button
+            id="btn-cloud-push"
+            type="button"
+            class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold transition cursor-pointer"
+          >
+            ⬆️ Отправить
+          </button>
+        </div>
+
+        <button
+          id="btn-disconnect-cloud"
+          type="button"
+          class="w-full py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-[11px] font-semibold transition cursor-pointer"
+        >
+          Отключить облако на этом устройстве
+        </button>
+      </div>
+    </div>
+
+    <!-- ВКЛАДКА 3: ТЕСТ ВРЕМЕНИ И HD-РЕЖИМ ДЛЯ ANYWIDGET -->
+    <div id="panel-sim" class="hidden space-y-4">
+
+      <!-- HD-режим без мыла и без чёрных углов -->
+      <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-emerald-300">🔍 HD-режим (без мыла и углов)</div>
+            <p class="text-[11px] text-slate-300 leading-snug mt-0.5">
+              Убирает чёрные углы и масштабирует карточку на всю ширину. Включи в <b>AnyWidget</b> «Версию для ПК» и используй <code class="text-amber-300">?hd=1</code>.
+            </p>
+          </div>
+          <button
+            id="btn-hd-mode"
+            type="button"
+            class="shrink-0 text-xs px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition cursor-pointer"
+          >
+            Включить
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-200">Проверка времени</h2>
+          <p id="live-status-text" class="text-[11px] text-emerald-400">Показывает реальное время</p>
+        </div>
+        <button
+          id="btn-now"
+          type="button"
+          class="text-xs px-3 py-2 rounded-xl bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 font-semibold transition cursor-pointer"
+        >
+          Сейчас
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="sim-day" class="block text-[11px] text-slate-400 mb-1">День недели</label>
+          <select
+            id="sim-day"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
+          >
+            <option value="1">Понедельник</option>
+            <option value="2">Вторник</option>
+            <option value="3">Среда</option>
+            <option value="4">Четверг</option>
+            <option value="5">Пятница</option>
+            <option value="6">Суббота</option>
+            <option value="0">Воскресенье</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="sim-time" class="block text-[11px] text-slate-400 mb-1">Время</label>
+          <input
+            id="sim-time"
+            type="time"
+            value="13:05"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
+          />
+        </div>
+      </div>
+
+      <!-- Кнопка скрытия настроек -->
+      <div class="pt-3 border-t border-slate-800 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-[11px] text-slate-400 leading-snug">
+            Скрыть нижнюю панель настроек (или открыть с <code class="text-amber-300">?widget=1</code>):
+          </p>
+          <button
+            id="btn-clean-mode"
+            type="button"
+            class="shrink-0 text-xs px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold transition cursor-pointer"
+          >
+            Только виджет
+          </button>
+        </div>
+
+        <!-- Полный сброс базы -->
+        <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+          <span class="text-[11px] text-slate-500">Сбросить все правки и вернуть исходное:</span>
+          <button
+            id="btn-factory-reset"
+            type="button"
+            class="text-[11px] px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition cursor-pointer"
+          >
+            Сбросить всё
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Всплывающее уведомление -->
+  <div
+    id="toast"
+    class="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-slate-800/95 border border-white/15 text-xs font-medium text-white shadow-2xl opacity-0 transition-opacity duration-200 text-center max-w-[90vw]"
+  ></div>
+
+  <!-- Кнопка возврата в настройки -->
+  <button
+    id="btn-exit-clean"
+    type="button"
+    class="hidden fixed bottom-3 right-3 text-[11px] px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white/80 backdrop-blur-md transition cursor-pointer border border-white/10"
+  >
+    ⚙️ Настройки
+  </button>
+
+  <!-- Подсказки предметов -->
+  <datalist id="subjects-datalist">
+    <option value="Русский язык"></option>
+    <option value="Алгебра"></option>
+    <option value="Геометрия"></option>
+    <option value="Литература"></option>
+    <option value="География"></option>
+    <option value="История"></option>
+    <option value="ИЗО"></option>
+    <option value="Физика"></option>
+    <option value="Труд"></option>
+    <option value="Английский язык"></option>
+    <option value="Физкультура"></option>
+    <option value="Вероятность и статистика"></option>
+    <option value="Музыка"></option>
+    <option value="ФГ"></option>
+    <option value="Информатика"></option>
+    <option value="Биология"></option>
+  </datalist>
+
+  <script>
+    // =========================================================
+    // 1. РАСПИСАНИЕ ЗВОНКОВ (0 – 6 уроки, 2-я смена)
+    // =========================================================
+    const BELL_TIMES = {
+      0: ["12:20", "13:00"],
+      1: ["13:10", "13:50"],
+      2: ["14:00", "14:40"],
+      3: ["14:50", "15:30"],
+      4: ["15:40", "16:20"],
+      5: ["16:25", "17:05"],
+      6: ["17:10", "17:50"]
+    };
+
+    const DAY_NAMES_FULL = {
+      0: "Воскресенье",
+      1: "Понедельник",
+      2: "Вторник",
+      3: "Среда",
+      4: "Четверг",
+      5: "Пятница",
+      6: "Суббота"
+    };
+
+    const DAY_NAMES_SHORT = { 1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт" };
+    const DAY_NAMES_ACC = [
+      "В воскресенье", "В понедельник", "Во вторник",
+      "В среду", "В четверг", "В пятницу", "В субботу"
+    ];
+
+    // =========================================================
+    // 2. ВАШЕ БАЗОВОЕ РАСПИСАНИЕ (Пн–Пт)
+    // =========================================================
+    const DEFAULT_SCHEDULE = {
+      1: [
+        { slot: 1, subject: "Русский язык", room: "" },
+        { slot: 2, subject: "Геометрия", room: "" },
+        { slot: 3, subject: "Литература", room: "" },
+        { slot: 4, subject: "География", room: "" },
+        { slot: 5, subject: "История", room: "" },
+        { slot: 6, subject: "ИЗО", room: "" }
+      ],
+      2: [
+        { slot: 1, subject: "Русский язык", room: "" },
+        { slot: 2, subject: "Физика", room: "" },
+        { slot: 3, subject: "Труд", room: "" },
+        { slot: 4, subject: "Труд", room: "" },
+        { slot: 5, subject: "История", room: "" },
+        { slot: 6, subject: "Английский язык", room: "" }
+      ],
+      3: [
+        { slot: 0, subject: "Алгебра", room: "" },
+        { slot: 1, subject: "Физкультура", room: "" },
+        { slot: 2, subject: "Геометрия", room: "" },
+        { slot: 3, subject: "Вероятность и статистика", room: "" },
+        { slot: 4, subject: "Музыка", room: "" },
+        { slot: 5, subject: "Русский язык", room: "" },
+        { slot: 6, subject: "Английский язык", room: "" }
+      ],
+      4: [
+        { slot: 1, subject: "Русский язык", room: "" },
+        { slot: 2, subject: "История", room: "" },
+        { slot: 3, subject: "Алгебра", room: "" },
+        { slot: 4, subject: "ФГ", room: "" },
+        { slot: 5, subject: "Литература", room: "" },
+        { slot: 6, subject: "География", room: "" }
+      ],
+      5: [
+        { slot: 0, subject: "Физкультура", room: "" },
+        { slot: 1, subject: "Английский язык", room: "" },
+        { slot: 2, subject: "Алгебра", room: "" },
+        { slot: 3, subject: "Информатика", room: "" },
+        { slot: 4, subject: "Биология", room: "" },
+        { slot: 5, subject: "Русский язык", room: "" },
+        { slot: 6, subject: "Физика", room: "" }
+      ]
+    };
+
+    // =========================================================
+    // 3. ЭМОДЗИ И ЦВЕТА ФОНА ДЛЯ ПРЕДМЕТОВ
+    // =========================================================
+    const SUBJECT_STYLES = {
+      "История": { emoji: "🏛️", bg: "linear-gradient(135deg, #c2924a 0%, #8a6026 55%, #5c3d15 100%)" },
+      "Алгебра": { emoji: "➗", bg: "linear-gradient(135deg, #3b82f6 0%, #1d4ed8 55%, #1e3a8a 100%)" },
+      "Геометрия": { emoji: "📐", bg: "linear-gradient(135deg, #6366f1 0%, #4338ca 55%, #312e81 100%)" },
+      "Физика": { emoji: "⚡", bg: "linear-gradient(135deg, #0ea5e9 0%, #0369a1 55%, #0c4a6e 100%)" },
+      "ИЗО": { emoji: "🎨", bg: "linear-gradient(135deg, #ec4899 0%, #be185d 55%, #831843 100%)" },
+      "Труд": { emoji: "🛠️", bg: "linear-gradient(135deg, #d97706 0%, #92400e 55%, #451a03 100%)" },
+      "Музыка": { emoji: "🎵", bg: "linear-gradient(135deg, #d946ef 0%, #a21caf 55%, #701a75 100%)" },
+      "ФГ": { emoji: "🧠", bg: "linear-gradient(135deg, #06b6d4 0%, #0e7490 55%, #164e63 100%)" },
+      "Английский язык": { emoji: "🇬🇧", bg: "linear-gradient(135deg, #ef4444 0%, #b91c1c 55%, #7f1d1d 100%)" },
+      "Русский язык": { emoji: "✍️", bg: "linear-gradient(135deg, #f97316 0%, #c2410c 55%, #7c2d12 100%)" },
+      "Литература": { emoji: "📖", bg: "linear-gradient(135deg, #a855f7 0%, #7e22ce 55%, #581c87 100%)" },
+      "Биология": { emoji: "🌿", bg: "linear-gradient(135deg, #22c55e 0%, #15803d 55%, #14532d 100%)" },
+      "География": { emoji: "🌍", bg: "linear-gradient(135deg, #14b8a6 0%, #0f766e 55%, #134e4a 100%)" },
+      "Информатика": { emoji: "💻", bg: "linear-gradient(135deg, #0284c7 0%, #075985 55%, #0c4a6e 100%)" },
+      "Физкультура": { emoji: "🏃", bg: "linear-gradient(135deg, #f59e0b 0%, #b45309 55%, #78350f 100%)" },
+      "Вероятность и статистика": { emoji: "📊", bg: "linear-gradient(135deg, #8b5cf6 0%, #6d28d9 55%, #4c1d95 100%)" }
+    };
+
+    const DEFAULT_STYLE = {
+      emoji: "📚",
+      bg: "linear-gradient(135deg, #475569 0%, #1e293b 55%, #0f172a 100%)"
+    };
+
+    // =========================================================
+    // 4. ХРАНЕНИЕ ДАННЫХ (localStorage + автосброс по неделе)
+    // =========================================================
+    const STORAGE_BASE_KEY = "school_widget_base_v2";
+    const STORAGE_WEEK_KEY = "school_widget_week_overrides_v2";
+    const STORAGE_HD_KEY = "school_widget_hd_mode_v1";
+    const STORAGE_SYNC_KEY = "school_widget_github_sync_v1";
+    const GIST_FILENAME = "schedule_widget_data.json";
+
+    function getCurrentWeekKey(date = new Date()) {
+      const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+      const dayNum = d.getUTCDay() || 7;
+      d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+      return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
+    }
+
+    function deepClone(obj) {
+      return JSON.parse(JSON.stringify(obj));
+    }
+
+    function loadBaseSchedule() {
+      try {
+        const raw = localStorage.getItem(STORAGE_BASE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {
+        console.warn("Не удалось прочитать базовое расписание:", e);
+      }
+      return deepClone(DEFAULT_SCHEDULE);
+    }
+
+    function loadWeeklyOverrides() {
+      const currentWeek = getCurrentWeekKey();
+      try {
+        const raw = localStorage.getItem(STORAGE_WEEK_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed.weekKey === currentWeek && parsed.days) {
+            return parsed.days;
+          }
+        }
+      } catch (e) {
+        console.warn("Не удалось прочитать правки недели:", e);
+      }
+      return {};
+    }
+
+    function loadSyncConfig() {
+      try {
+        const raw = localStorage.getItem(STORAGE_SYNC_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            gistId: (parsed.gistId || "").trim(),
+            token: (parsed.token || "").trim()
+          };
+        }
+      } catch (e) {}
+      return { gistId: "", token: "" };
+    }
+
+    let baseSchedule = loadBaseSchedule();
+    let weeklyOverrides = loadWeeklyOverrides();
+    let syncConfig = loadSyncConfig();
+
+    function saveBaseSchedule() {
+      try {
+        localStorage.setItem(STORAGE_BASE_KEY, JSON.stringify(baseSchedule));
+      } catch (e) {
+        console.warn("Ошибка сохранения базы:", e);
+      }
+    }
+
+    function saveWeeklyOverrides() {
+      try {
+        localStorage.setItem(
+          STORAGE_WEEK_KEY,
+          JSON.stringify({
+            weekKey: getCurrentWeekKey(),
+            days: weeklyOverrides
+          })
+        );
+      } catch (e) {
+        console.warn("Ошибка сохранения правок недели:", e);
+      }
+    }
+
+    function saveSyncConfig() {
+      try {
+        localStorage.setItem(STORAGE_SYNC_KEY, JSON.stringify(syncConfig));
+      } catch (e) {}
+    }
+
+    function getRawDayList(day, scope = "effective") {
+      if (scope === "base") return baseSchedule[day] || [];
+      if (weeklyOverrides[day]) return weeklyOverrides[day];
+      return baseSchedule[day] || [];
+    }
+
+    // =========================================================
+    // 5. ОБЛАЧНАЯ СИНХРОНИЗАЦИЯ ЧЕРЕЗ GITHUB GIST
+    // =========================================================
+    let cloudPushTimer = null;
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlGistId = (urlParams.get("gist") || "").trim();
+
+    function getActiveGistId() {
+      return urlGistId || syncConfig.gistId;
+    }
+
+    function buildAnyWidgetUrl(gistId) {
+      let baseUrl = "https://coofw.github.io/WidgetkrytoiUroki/";
+      if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+        baseUrl = `${window.location.origin}${window.location.pathname}`;
+      }
+      return `${baseUrl}?hd=1&gist=${encodeURIComponent(gistId)}`;
+    }
+
+    function formatClockNow() {
+      const now = new Date();
+      return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    }
+
+    function setSyncStatusUI(text, isError = false) {
+      const miniBar = document.getElementById("cloud-mini-bar");
+      const miniText = document.getElementById("cloud-mini-text");
+      const detailed = document.getElementById("sync-detailed-status");
+      const tabDot = document.getElementById("sync-tab-dot");
+      const activeGist = getActiveGistId();
+
+      if (!activeGist) {
+        miniBar.classList.add("hidden");
+        tabDot.classList.add("hidden");
+        return;
+      }
+
+      miniBar.classList.remove("hidden");
+      tabDot.classList.remove("hidden");
+      miniText.textContent = text;
+      detailed.textContent = text;
+
+      if (isError) {
+        miniBar.className = "flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-[11px]";
+        miniText.className = "text-rose-300 font-medium truncate";
+        tabDot.className = "absolute top-1.5 right-2 w-1.5 h-1.5 rounded-full bg-rose-400";
+      } else {
+        miniBar.className = "flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-[11px]";
+        miniText.className = "text-emerald-300 font-medium truncate";
+        tabDot.className = "absolute top-1.5 right-2 w-1.5 h-1.5 rounded-full bg-emerald-400";
+      }
+    }
+
+    function renderSyncPanel() {
+      const activeGist = getActiveGistId();
+      const setupBox = document.getElementById("sync-setup-box");
+      const activeBox = document.getElementById("sync-active-box");
+
+      if (activeGist) {
+        setupBox.classList.add("hidden");
+        activeBox.classList.remove("hidden");
+        document.getElementById("sync-gist-id-label").textContent = activeGist;
+        document.getElementById("anywidget-sync-url").value = buildAnyWidgetUrl(activeGist);
+
+        const canWrite = Boolean(syncConfig.token);
+        const modeBadge = document.getElementById("sync-mode-badge");
+        const pushBtn = document.getElementById("btn-cloud-push");
+        if (canWrite) {
+          modeBadge.textContent = "Запись + чтение";
+          modeBadge.className = "text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 font-semibold";
+          pushBtn.disabled = false;
+          pushBtn.classList.remove("opacity-40", "cursor-not-allowed");
+        } else {
+          modeBadge.textContent = "Только чтение";
+          modeBadge.className = "text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 font-semibold";
+          pushBtn.disabled = true;
+          pushBtn.classList.add("opacity-40", "cursor-not-allowed");
+        }
+      } else {
+        setupBox.classList.remove("hidden");
+        activeBox.classList.add("hidden");
+        document.getElementById("cloud-mini-bar").classList.add("hidden");
+        document.getElementById("sync-tab-dot").classList.add("hidden");
+      }
+    }
+
+    function buildCloudPayload() {
+      return {
+        version: 2,
+        updatedAt: new Date().toISOString(),
+        baseSchedule,
+        weeklyOverrides: {
+          weekKey: getCurrentWeekKey(),
+          days: weeklyOverrides
+        }
+      };
+    }
+
+    async function pushToCloud(silent = false) {
+      const gistId = getActiveGistId();
+      const token = syncConfig.token;
+      if (!gistId || !token) return false;
+
+      setSyncStatusUI("⏳ Сохраняю в облако...");
+      try {
+        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+          method: "PATCH",
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            description: "Виджет расписания уроков (автосинхронизация)",
+            files: {
+              [GIST_FILENAME]: {
+                content: JSON.stringify(buildCloudPayload(), null, 2)
+              }
+            }
+          })
+        });
+
+        if (!res.ok) {
+          const errMsg = res.status === 401
+            ? "Неверный GitHub Token"
+            : res.status === 404
+              ? "Облако (Gist) не найдено"
+              : `Ошибка GitHub (${res.status})`;
+          setSyncStatusUI(`⚠️ ${errMsg}`, true);
+          if (!silent) showToast(errMsg);
+          return false;
+        }
+
+        setSyncStatusUI(`☁️ Сохранено в облако (${formatClockNow()})`);
+        if (!silent) showToast("Отправлено в облако! Обнови AnyWidget");
+        return true;
+      } catch (err) {
+        setSyncStatusUI("⚠️ Нет сети — сохранено локально", true);
+        if (!silent) showToast("Нет соединения с интернетом");
+        return false;
+      }
+    }
+
+    function scheduleCloudPush() {
+      if (!getActiveGistId() || !syncConfig.token) return;
+      clearTimeout(cloudPushTimer);
+      setSyncStatusUI("⏳ Сохраняю в облако...");
+      cloudPushTimer = setTimeout(() => {
+        pushToCloud(true);
+      }, 450);
+    }
+
+    async function pullFromCloud(silent = false) {
+      const gistId = getActiveGistId();
+      if (!gistId) return false;
+
+      if (!silent) setSyncStatusUI("⏳ Загружаю из облака...");
+      try {
+        const fetchOpts = { cache: "no-store" };
+        // Токен передаём только если он есть (в AnyWidget его нет — и запрос идёт без CORS preflight)
+        if (syncConfig.token) {
+          fetchOpts.headers = {
+            "Authorization": `Bearer ${syncConfig.token}`,
+            "Accept": "application/vnd.github+json"
+          };
+        }
+
+        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}?_t=${Date.now()}`, fetchOpts);
+        if (!res.ok) {
+          const errMsg = res.status === 404
+            ? "Облако не найдено"
+            : res.status === 403
+              ? "Лимит запросов GitHub"
+              : `Ошибка загрузки (${res.status})`;
+          setSyncStatusUI(`⚠️ ${errMsg}`, true);
+          if (!silent) showToast(errMsg);
+          return false;
+        }
+
+        const gist = await res.json();
+        const fileObj = gist.files && (gist.files[GIST_FILENAME] || Object.values(gist.files)[0]);
+        if (!fileObj || !fileObj.content) {
+          setSyncStatusUI("⚠️ Пустой файл в облаке", true);
+          return false;
+        }
+
+        const parsed = JSON.parse(fileObj.content);
+        if (parsed.baseSchedule && typeof parsed.baseSchedule === "object") {
+          baseSchedule = parsed.baseSchedule;
+          saveBaseSchedule();
+        }
+
+        if (parsed.weeklyOverrides && parsed.weeklyOverrides.weekKey === getCurrentWeekKey() && parsed.weeklyOverrides.days) {
+          weeklyOverrides = parsed.weeklyOverrides.days;
+        } else {
+          weeklyOverrides = {};
+        }
+        saveWeeklyOverrides();
+
+        renderEditor();
+        refreshWidget(false);
+        setSyncStatusUI(`☁️ Загружено из облака (${formatClockNow()})`);
+        if (!silent) showToast("Расписание обновлено из облака!");
+        return true;
+      } catch (err) {
+        setSyncStatusUI("⚠️ Не удалось загрузить из облака", true);
+        if (!silent) showToast("Ошибка сети при загрузке");
+        return false;
+      }
+    }
+
+    async function createAndConnectCloud() {
+      const tokenInput = document.getElementById("sync-token-input");
+      const gistInput = document.getElementById("sync-gist-input");
+      const btn = document.getElementById("btn-connect-cloud");
+
+      const token = tokenInput.value.trim();
+      const existingGistId = gistInput.value.trim().replace(/^.*\/([a-f0-9]+)$/i, "$1");
+
+      if (!token && !existingGistId) {
+        showToast("Вставь GitHub Token (или ID облака для чтения)");
+        tokenInput.focus();
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Подключаю...";
+
+      try {
+        if (existingGistId) {
+          syncConfig = { gistId: existingGistId, token };
+          saveSyncConfig();
+          const ok = await pullFromCloud(true);
+          if (!ok) {
+            syncConfig = { gistId: "", token: "" };
+            saveSyncConfig();
+            showToast("Не удалось найти это облако. Проверь ID");
+          } else {
+            renderSyncPanel();
+            showToast("Облако подключено!");
+          }
+        } else {
+          // Создаём новый секретный Gist (не засоряет профиль, но читается по ID без токена)
+          const res = await fetch("https://api.github.com/gists", {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${token}`,
+              "Accept": "application/vnd.github+json",
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              description: "Виджет расписания уроков (автосинхронизация)",
+              public: false,
+              files: {
+                [GIST_FILENAME]: {
+                  content: JSON.stringify(buildCloudPayload(), null, 2)
+                }
+              }
+            })
+          });
+
+          if (!res.ok) {
+            const msg = res.status === 401
+              ? "Неверный ключ! Проверь, что отмечена галочка gist"
+              : `Ошибка GitHub (${res.status})`;
+            showToast(msg);
+          } else {
+            const created = await res.json();
+            syncConfig = { gistId: created.id, token };
+            saveSyncConfig();
+            tokenInput.value = "";
+            gistInput.value = "";
+            renderSyncPanel();
+            setSyncStatusUI(`☁️ Облако создано (${formatClockNow()})`);
+            showToast("Готово! Скопируй ссылку для AnyWidget");
+          }
+        }
+      } catch (err) {
+        showToast("Ошибка сети. Проверь интернет");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "☁️ Создать облако и подключить";
+      }
+    }
+
+    document.getElementById("btn-connect-cloud").addEventListener("click", createAndConnectCloud);
+    document.getElementById("btn-cloud-pull").addEventListener("click", () => pullFromCloud(false));
+    document.getElementById("btn-quick-pull").addEventListener("click", () => pullFromCloud(false));
+    document.getElementById("btn-cloud-push").addEventListener("click", () => pushToCloud(false));
+
+    document.getElementById("btn-copy-widget-url").addEventListener("click", async () => {
+      const input = document.getElementById("anywidget-sync-url");
+      const val = input.value;
+      try {
+        await navigator.clipboard.writeText(val);
+        showToast("Ссылка скопирована! Вставь её в AnyWidget");
+      } catch (e) {
+        input.focus();
+        input.select();
+        document.execCommand("copy");
+        showToast("Ссылка скопирована!");
+      }
+    });
+
+    document.getElementById("btn-disconnect-cloud").addEventListener("click", () => {
+      syncConfig = { gistId: "", token: "" };
+      saveSyncConfig();
+      renderSyncPanel();
+      showToast("Облако отключено на этом устройстве");
+    });
+
+    // =========================================================
+    // 6. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ВРЕМЕНИ И СТИЛЕЙ
+    // =========================================================
+    function toMinutes(timeStr) {
+      const [h, m] = timeStr.split(":").map(Number);
+      return h * 60 + m;
+    }
+
+    function getStyle(subject) {
+      if (SUBJECT_STYLES[subject]) return SUBJECT_STYLES[subject];
+      const lower = (subject || "").toLowerCase();
+      for (const [key, val] of Object.entries(SUBJECT_STYLES)) {
+        if (lower.includes(key.toLowerCase().slice(0, 5))) return val;
+      }
+      return DEFAULT_STYLE;
+    }
+
+    function shortName(subject) {
+      if (subject === "Английский язык") return "Английский";
+      if (subject === "Вероятность и статистика") return "Вероятность";
+      if (subject === "Русский язык") return "Русский";
+      return subject;
+    }
+
+    let toastTimer = null;
+    function showToast(message) {
+      const el = document.getElementById("toast");
+      el.textContent = message;
+      el.classList.remove("opacity-0");
+      el.classList.add("opacity-100");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove("opacity-100");
+        el.classList.add("opacity-0");
+      }, 2400);
+    }
+
+    function getActiveDayLessons(day) {
+      const list = getRawDayList(day, "effective");
+      return list
+        .filter((item) => !item.cancelled)
+        .map((item) => {
+          const times = BELL_TIMES[item.slot];
+          if (!times) return null;
+          return {
+            slot: item.slot,
+            subject: item.subject,
+            room: item.room || "",
+            startStr: times[0],
+            endStr: times[1],
+            startMin: toMinutes(times[0]),
+            endMin: toMinutes(times[1])
+          };
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.slot - b.slot);
+    }
+
+    function getNextSchoolDay(fromDay) {
+      for (let offset = 1; offset <= 7; offset++) {
+        const nextDay = (fromDay + offset) % 7;
+        const lessons = getActiveDayLessons(nextDay);
+        if (lessons.length > 0) {
+          return { day: nextDay, offset, lessons };
+        }
+      }
+      return null;
+    }
+
+    // =========================================================
+    // 7. ОТРИСОВКА ВИДЖЕТА И HD-МАСШТАБИРОВАНИЕ
+    // =========================================================
+    let isHdMode = false;
+    const pageBody = document.getElementById("page-body");
+    const widgetWrapper = document.getElementById("widget-wrapper");
+    const widgetCard = document.getElementById("widget-card");
+    const widgetGloss = document.getElementById("widget-gloss");
+    const btnHdMode = document.getElementById("btn-hd-mode");
+
+    function updateCardScale() {
+      const width = widgetCard.getBoundingClientRect().width;
+      if (!width) return;
+      const baseFontSize = Math.max(11, width / 26.25);
+      widgetCard.style.fontSize = `${baseFontSize.toFixed(2)}px`;
+    }
+
+    function applyHdMode(enabled, save = true) {
+      isHdMode = enabled;
+      if (save) {
+        try {
+          localStorage.setItem(STORAGE_HD_KEY, enabled ? "1" : "0");
+        } catch (e) {}
+      }
+
+      if (enabled) {
+        pageBody.classList.remove("p-3", "sm:p-4", "sm:justify-center");
+        pageBody.classList.add("p-0", "justify-start");
+        widgetWrapper.classList.remove("max-w-[420px]");
+        widgetWrapper.classList.add("max-w-none");
+        widgetCard.classList.remove("rounded-[1.75em]", "border", "border-white/15", "shadow-2xl");
+        widgetCard.classList.add("rounded-none", "border-0");
+        widgetGloss.classList.remove("rounded-[1.75em]");
+        widgetGloss.classList.add("rounded-none");
+        btnHdMode.textContent = "Включён ✓";
+        btnHdMode.className = "shrink-0 text-xs px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/40 font-bold transition cursor-pointer";
+      } else {
+        pageBody.classList.remove("p-0", "justify-start");
+        pageBody.classList.add("p-3", "sm:p-4", "sm:justify-center");
+        widgetWrapper.classList.remove("max-w-none");
+        widgetWrapper.classList.add("max-w-[420px]");
+        widgetCard.classList.remove("rounded-none", "border-0");
+        widgetCard.classList.add("rounded-[1.75em]", "border", "border-white/15", "shadow-2xl");
+        widgetGloss.classList.remove("rounded-none");
+        widgetGloss.classList.add("rounded-[1.75em]");
+        btnHdMode.textContent = "Включить";
+        btnHdMode.className = "shrink-0 text-xs px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition cursor-pointer";
+      }
+
+      requestAnimationFrame(updateCardScale);
+    }
+
+    btnHdMode.addEventListener("click", () => {
+      applyHdMode(!isHdMode, true);
+      showToast(isHdMode ? "HD-режим включён (без углов и мыла)" : "Обычный режим включён");
+    });
+
+    window.addEventListener("resize", updateCardScale);
+
+    function renderWidget(dayOfWeek, currentMinutes) {
+      try {
+        const todayLessons = getActiveDayLessons(dayOfWeek);
+
+        let mainLesson = null;
+        let activeIndex = 0;
+        let statusLabel = "СЛЕДУЮЩИЙ УРОК";
+        let subStatus = "";
+        let displayDay = dayOfWeek;
+        let dayLessonsForDisplay = todayLessons;
+
+        const currentIdx = todayLessons.findIndex(
+          (l) => currentMinutes >= l.startMin && currentMinutes < l.endMin
+        );
+        const upcomingIdx = todayLessons.findIndex((l) => currentMinutes < l.startMin);
+
+        if (currentIdx !== -1) {
+          activeIndex = currentIdx;
+          mainLesson = todayLessons[currentIdx];
+          statusLabel = "СЕЙЧАС ИДЁТ";
+          const left = mainLesson.endMin - currentMinutes;
+          subStatus = `До конца ${left} мин`;
+        } else if (upcomingIdx !== -1) {
+          activeIndex = upcomingIdx;
+          mainLesson = todayLessons[upcomingIdx];
+          statusLabel = upcomingIdx === 0 ? "СЛЕДУЮЩИЙ УРОК" : "ПЕРЕМЕНА • ДАЛЕЕ";
+          const until = mainLesson.startMin - currentMinutes;
+          if (until >= 60) {
+            const h = Math.floor(until / 60);
+            const m = until % 60;
+            subStatus = m > 0 ? `Через ${h} ч ${m} мин` : `Через ${h} ч`;
+          } else {
+            subStatus = `Через ${until} мин`;
+          }
+        } else {
+          const nextInfo = getNextSchoolDay(dayOfWeek);
+          if (nextInfo) {
+            displayDay = nextInfo.day;
+            dayLessonsForDisplay = nextInfo.lessons;
+            activeIndex = 0;
+            mainLesson = dayLessonsForDisplay[0];
+            statusLabel = "СЛЕДУЮЩИЙ УРОК";
+            subStatus = nextInfo.offset === 1 ? "Завтра" : DAY_NAMES_ACC[nextInfo.day];
+          }
+        }
+
+        const overrideBadge = document.getElementById("override-badge");
+        const hasWeeklyEdits = Boolean(weeklyOverrides[displayDay]);
+        overrideBadge.classList.toggle("hidden", !hasWeeklyEdits);
+
+        if (!mainLesson) {
+          widgetCard.style.background = DEFAULT_STYLE.bg;
+          document.getElementById("status-label").textContent = "РАСПИСАНИЕ";
+          document.getElementById("main-emoji").textContent = "🎉";
+          document.getElementById("main-subject").textContent = "Уроков нет";
+          document.getElementById("main-meta").textContent = "Отдых";
+          document.getElementById("main-time").textContent = "— : —";
+          document.getElementById("main-substatus").textContent = "Добавьте уроки в настройках";
+          document.getElementById("progress-dots").innerHTML = "";
+          document.getElementById("next-list").innerHTML = `<div class="text-[0.75em] text-white/75">Свободный день!</div>`;
+          return;
+        }
+
+        const style = getStyle(mainLesson.subject);
+        widgetCard.style.background = style.bg;
+        document.getElementById("status-label").textContent = statusLabel;
+        document.getElementById("main-emoji").textContent = style.emoji;
+        document.getElementById("main-subject").textContent = mainLesson.subject;
+
+        document.getElementById("main-meta").textContent = mainLesson.room
+          ? `${mainLesson.slot} ур. • каб. ${mainLesson.room}`
+          : `${mainLesson.slot} урок`;
+
+        document.getElementById("main-time").textContent = `${mainLesson.startStr} – ${mainLesson.endStr}`;
+        document.getElementById("main-substatus").textContent = subStatus;
+
+        const dotsContainer = document.getElementById("progress-dots");
+        dotsContainer.innerHTML = "";
+        dayLessonsForDisplay.forEach((_, idx) => {
+          const dot = document.createElement("span");
+          const isCurrent = idx === activeIndex;
+          const isPast = idx < activeIndex;
+          dot.className = isCurrent
+            ? "w-[0.52em] h-[0.52em] rounded-full bg-white shadow-sm"
+            : isPast
+              ? "w-[0.38em] h-[0.38em] rounded-full bg-white/60"
+              : "w-[0.38em] h-[0.38em] rounded-full bg-white/25";
+          dotsContainer.appendChild(dot);
+        });
+
+        const nextList = document.getElementById("next-list");
+        nextList.innerHTML = "";
+        const upcoming = dayLessonsForDisplay.slice(activeIndex + 1, activeIndex + 4);
+
+        if (upcoming.length === 0) {
+          nextList.innerHTML = `<div class="text-[0.75em] text-white/80 leading-snug">Это последний урок на этот день 🎉</div>`;
+        } else {
+          upcoming.forEach((lesson) => {
+            const lStyle = getStyle(lesson.subject);
+            const row = document.createElement("div");
+            row.className = "min-w-0";
+            const metaText = lesson.room
+              ? `${lesson.startStr} • каб. ${lesson.room}`
+              : `${lesson.startStr} • ${lesson.slot} ур.`;
+
+            row.innerHTML = `
+              <div class="flex items-center gap-[0.35em] text-[0.76em] font-bold text-white leading-tight truncate">
+                <span class="shrink-0">${lStyle.emoji}</span>
+                <span class="truncate">${escapeHtml(shortName(lesson.subject))}</span>
+              </div>
+              <div class="text-[0.62em] text-white/75 truncate mt-[0.15em]">
+                ${escapeHtml(metaText)}
+              </div>
+            `;
+            nextList.appendChild(row);
+          });
+        }
+      } catch (err) {
+        console.error("Ошибка отрисовки виджета:", err);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // =========================================================
+    // 8. ИНТЕРАКТИВНЫЙ РЕДАКТОР УРОКОВ (ЭТА НЕДЕЛЯ / НАВСЕГДА)
+    // =========================================================
+    let editorScope = "week";
+    let editorDay = Math.min(Math.max(new Date().getDay(), 1), 5);
+    if (new Date().getDay() === 0 || new Date().getDay() === 6) editorDay = 1;
+
+    function ensureEditableDayArray(day) {
+      if (editorScope === "week") {
+        if (!weeklyOverrides[day]) {
+          weeklyOverrides[day] = deepClone(baseSchedule[day] || []);
+        }
+        return weeklyOverrides[day];
+      } else {
+        if (!baseSchedule[day]) baseSchedule[day] = [];
+        return baseSchedule[day];
+      }
+    }
+
+    function persistCurrentScope() {
+      if (editorScope === "week") saveWeeklyOverrides();
+      else saveBaseSchedule();
+      renderEditor();
+      refreshWidget(false);
+      scheduleCloudPush();
+    }
+
+    function renderEditorDayTabs() {
+      const container = document.getElementById("editor-days");
+      container.innerHTML = "";
+      [1, 2, 3, 4, 5].forEach((day) => {
+        const isActive = day === editorDay;
+        const hasWeekEdit = Boolean(weeklyOverrides[day]);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `relative flex-1 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+          isActive
+            ? "bg-white text-slate-950 shadow"
+            : "bg-slate-800/80 text-slate-300 hover:bg-slate-800"
+        }`;
+        btn.innerHTML = `
+          ${DAY_NAMES_SHORT[day]}
+          ${hasWeekEdit ? `<span class="absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full ${isActive ? "bg-amber-600" : "bg-amber-400"}"></span>` : ""}
+        `;
+        btn.addEventListener("click", () => {
+          editorDay = day;
+          renderEditor();
+        });
+        container.appendChild(btn);
+      });
+    }
+
+    function renderEditor() {
+      renderEditorDayTabs();
+
+      const hasWeekOverride = Boolean(weeklyOverrides[editorDay]);
+      document.getElementById("editor-day-title").textContent = DAY_NAMES_FULL[editorDay];
+      document.getElementById("editor-day-subtitle").textContent =
+        editorScope === "week"
+          ? hasWeekOverride
+            ? "Есть временные правки на эту неделю"
+            : "Совпадает с обычным расписанием"
+          : "Изменения сохранятся на все недели";
+
+      const resetBtn = document.getElementById("btn-reset-day");
+      resetBtn.classList.toggle("hidden", !(editorScope === "week" && hasWeekOverride));
+
+      const listEl = document.getElementById("editor-lessons-list");
+      listEl.innerHTML = "";
+
+      const lessons = deepClone(getRawDayList(editorDay, editorScope === "week" ? "effective" : "base"));
+      lessons.sort((a, b) => a.slot - b.slot);
+
+      if (lessons.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-5 text-xs text-slate-500 bg-slate-950/40 rounded-2xl border border-dashed border-slate-800">
+            На этот день уроков нет
+          </div>
+        `;
+        return;
+      }
+
+      lessons.forEach((lesson, idx) => {
+        const style = getStyle(lesson.subject);
+        const times = BELL_TIMES[lesson.slot] || ["—", "—"];
+        const isCancelled = Boolean(lesson.cancelled);
+
+        const card = document.createElement("div");
+        card.className = `flex items-center gap-2 p-2.5 rounded-2xl border transition ${
+          isCancelled
+            ? "bg-slate-950/60 border-rose-500/25 opacity-60"
+            : "bg-slate-800/75 border-slate-700/60"
+        }`;
+
+        const slotSelect = document.createElement("select");
+        slotSelect.className = "bg-slate-900 border border-slate-700 rounded-xl px-1.5 py-1.5 text-[11px] font-bold text-amber-300 focus:outline-none focus:border-amber-400 shrink-0";
+        for (let s = 0; s <= 6; s++) {
+          const opt = document.createElement("option");
+          opt.value = String(s);
+          opt.textContent = `${s} ур.`;
+          if (s === lesson.slot) opt.selected = true;
+          slotSelect.appendChild(opt);
+        }
+        slotSelect.addEventListener("change", (e) => {
+          const arr = ensureEditableDayArray(editorDay);
+          arr.sort((a, b) => a.slot - b.slot);
+          arr[idx].slot = Number(e.target.value);
+          arr.sort((a, b) => a.slot - b.slot);
+          persistCurrentScope();
+          showToast("Время урока обновлено");
+        });
+
+        const infoDiv = document.createElement("div");
+        infoDiv.className = "flex-1 min-w-0";
+        infoDiv.innerHTML = `
+          <div class="flex items-center gap-1.5 text-xs font-bold text-white truncate ${isCancelled ? "line-through text-slate-400" : ""}">
+            <span class="shrink-0">${style.emoji}</span>
+            <span class="truncate">${escapeHtml(lesson.subject)}</span>
+          </div>
+          <div class="text-[10px] text-slate-400 truncate mt-0.5">
+            ${times[0]}–${times[1]}${lesson.room ? ` • каб. ${escapeHtml(lesson.room)}` : ""}${isCancelled ? " • ОТМЕНЁН" : ""}
+          </div>
+        `;
+
+        const actionsDiv = document.createElement("div");
+        actionsDiv.className = "flex items-center gap-1 shrink-0";
+
+        const btnUp = document.createElement("button");
+        btnUp.type = "button";
+        btnUp.title = "Поменять местами с предыдущим уроком";
+        btnUp.disabled = idx === 0;
+        btnUp.className = `w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold transition ${
+          idx === 0
+            ? "bg-slate-900/40 text-slate-600 cursor-not-allowed"
+            : "bg-slate-900 hover:bg-slate-700 text-slate-200 cursor-pointer"
+        }`;
+        btnUp.textContent = "↑";
+        btnUp.addEventListener("click", () => swapLessonSubjects(idx, idx - 1));
+
+        const btnDown = document.createElement("button");
+        btnDown.type = "button";
+        btnDown.title = "Поменять местами со следующим уроком";
+        btnDown.disabled = idx === lessons.length - 1;
+        btnDown.className = `w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold transition ${
+          idx === lessons.length - 1
+            ? "bg-slate-900/40 text-slate-600 cursor-not-allowed"
+            : "bg-slate-900 hover:bg-slate-700 text-slate-200 cursor-pointer"
+        }`;
+        btnDown.textContent = "↓";
+        btnDown.addEventListener("click", () => swapLessonSubjects(idx, idx + 1));
+
+        const btnToggle = document.createElement("button");
+        btnToggle.type = "button";
+        if (editorScope === "week") {
+          btnToggle.title = isCancelled ? "Вернуть урок" : "Отменить урок на эту неделю";
+          btnToggle.className = isCancelled
+            ? "px-2 h-7 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[10px] font-bold transition cursor-pointer"
+            : "w-7 h-7 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition cursor-pointer";
+          btnToggle.textContent = isCancelled ? "Вернуть" : "✕";
+          btnToggle.addEventListener("click", () => {
+            const arr = ensureEditableDayArray(editorDay);
+            arr.sort((a, b) => a.slot - b.slot);
+            arr[idx].cancelled = !arr[idx].cancelled;
+            persistCurrentScope();
+            showToast(arr[idx].cancelled ? "Урок отменён на эту неделю" : "Урок возвращён");
+          });
+        } else {
+          btnToggle.title = "Удалить урок навсегда";
+          btnToggle.className = "w-7 h-7 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition cursor-pointer";
+          btnToggle.textContent = "🗑";
+          btnToggle.addEventListener("click", () => {
+            const arr = ensureEditableDayArray(editorDay);
+            arr.sort((a, b) => a.slot - b.slot);
+            arr.splice(idx, 1);
+            persistCurrentScope();
+            showToast("Урок удалён из основного расписания");
+          });
+        }
+
+        actionsDiv.appendChild(btnUp);
+        actionsDiv.appendChild(btnDown);
+        actionsDiv.appendChild(btnToggle);
+
+        card.appendChild(slotSelect);
+        card.appendChild(infoDiv);
+        card.appendChild(actionsDiv);
+        listEl.appendChild(card);
+      });
+    }
+
+    function swapLessonSubjects(indexA, indexB) {
+      const arr = ensureEditableDayArray(editorDay);
+      arr.sort((a, b) => a.slot - b.slot);
+      if (!arr[indexA] || !arr[indexB]) return;
+
+      const tempSubject = arr[indexA].subject;
+      const tempRoom = arr[indexA].room;
+      const tempCancelled = arr[indexA].cancelled;
+
+      arr[indexA].subject = arr[indexB].subject;
+      arr[indexA].room = arr[indexB].room;
+      arr[indexA].cancelled = arr[indexB].cancelled;
+
+      arr[indexB].subject = tempSubject;
+      arr[indexB].room = tempRoom;
+      arr[indexB].cancelled = tempCancelled;
+
+      persistCurrentScope();
+      showToast("Порядок уроков изменён");
+    }
+
+    document.getElementById("btn-add-lesson").addEventListener("click", () => {
+      const slot = Number(document.getElementById("add-slot").value);
+      const subjectInput = document.getElementById("add-subject");
+      const roomInput = document.getElementById("add-room");
+      const subject = subjectInput.value.trim();
+      const room = roomInput.value.trim();
+
+      if (!subject) {
+        showToast("Введите название предмета");
+        subjectInput.focus();
+        return;
+      }
+
+      const arr = ensureEditableDayArray(editorDay);
+      arr.push({ slot, subject, room, cancelled: false });
+      arr.sort((a, b) => a.slot - b.slot);
+
+      subjectInput.value = "";
+      roomInput.value = "";
+      persistCurrentScope();
+      showToast(`Добавлено: ${subject} (${slot} ур.)`);
+    });
+
+    document.getElementById("btn-reset-day").addEventListener("click", () => {
+      delete weeklyOverrides[editorDay];
+      saveWeeklyOverrides();
+      renderEditor();
+      refreshWidget(false);
+      scheduleCloudPush();
+      showToast(`Правки на ${DAY_NAMES_FULL[editorDay].toLowerCase()} сброшены`);
+    });
+
+    function setEditorScope(scope) {
+      editorScope = scope;
+      const btnWeek = document.getElementById("scope-week");
+      const btnBase = document.getElementById("scope-base");
+      const hint = document.getElementById("scope-hint");
+
+      if (scope === "week") {
+        btnWeek.className = "py-2 px-2.5 rounded-xl text-[11px] font-semibold transition cursor-pointer bg-amber-500/20 text-amber-300 border border-amber-500/40";
+        btnBase.className = "py-2 px-2.5 rounded-xl text-[11px] font-semibold transition cursor-pointer bg-slate-900/60 text-slate-400 border border-transparent hover:text-slate-200";
+        hint.innerHTML = 'Отмены и перестановки действуют <span class="text-amber-300 font-medium">только до конца этой недели</span> и автоматически сбросятся в понедельник.';
+      } else {
+        btnBase.className = "py-2 px-2.5 rounded-xl text-[11px] font-semibold transition cursor-pointer bg-sky-500/20 text-sky-300 border border-sky-500/40";
+        btnWeek.className = "py-2 px-2.5 rounded-xl text-[11px] font-semibold transition cursor-pointer bg-slate-900/60 text-slate-400 border border-transparent hover:text-slate-200";
+        hint.innerHTML = 'Режим редактирования <span class="text-sky-300 font-medium">основного расписания</span> — правки останутся навсегда.';
+      }
+      renderEditor();
+    }
+
+    document.getElementById("scope-week").addEventListener("click", () => setEditorScope("week"));
+    document.getElementById("scope-base").addEventListener("click", () => setEditorScope("base"));
+
+    function setActiveTab(tab) {
+      const tabs = {
+        editor: [document.getElementById("tab-editor"), document.getElementById("panel-editor")],
+        sync: [document.getElementById("tab-sync"), document.getElementById("panel-sync")],
+        sim: [document.getElementById("tab-sim"), document.getElementById("panel-sim")]
+      };
+
+      Object.entries(tabs).forEach(([key, [btn, panel]]) => {
+        const isCurrent = key === tab;
+        btn.className = isCurrent
+          ? "relative py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer bg-amber-500 text-slate-950 shadow"
+          : "relative py-2 px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer text-slate-400 hover:text-white";
+        panel.classList.toggle("hidden", !isCurrent);
+      });
+    }
+
+    document.getElementById("tab-editor").addEventListener("click", () => setActiveTab("editor"));
+    document.getElementById("tab-sync").addEventListener("click", () => setActiveTab("sync"));
+    document.getElementById("tab-sim").addEventListener("click", () => setActiveTab("sim"));
+
+    let factoryResetArmed = false;
+    let factoryResetTimer = null;
+    const btnFactoryReset = document.getElementById("btn-factory-reset");
+    btnFactoryReset.addEventListener("click", () => {
+      if (!factoryResetArmed) {
+        factoryResetArmed = true;
+        btnFactoryReset.textContent = "Точно сбросить?";
+        btnFactoryReset.classList.add("bg-rose-500/30", "text-rose-200");
+        factoryResetTimer = setTimeout(() => {
+          factoryResetArmed = false;
+          btnFactoryReset.textContent = "Сбросить всё";
+          btnFactoryReset.classList.remove("bg-rose-500/30", "text-rose-200");
+        }, 3500);
+        return;
+      }
+
+      clearTimeout(factoryResetTimer);
+      factoryResetArmed = false;
+      btnFactoryReset.textContent = "Сбросить всё";
+      btnFactoryReset.classList.remove("bg-rose-500/30", "text-rose-200");
+
+      baseSchedule = deepClone(DEFAULT_SCHEDULE);
+      weeklyOverrides = {};
+      saveBaseSchedule();
+      saveWeeklyOverrides();
+      renderEditor();
+      refreshWidget(false);
+      scheduleCloudPush();
+      showToast("Все настройки сброшены к исходному расписанию");
+    });
+
+    // =========================================================
+    // 9. УПРАВЛЕНИЕ ВРЕМЕНЕМ, РЕЖИМОМ ВИДЖЕТА И АВТООБНОВЛЕНИЕМ
+    // =========================================================
+    let isLiveMode = true;
+    const simDayEl = document.getElementById("sim-day");
+    const simTimeEl = document.getElementById("sim-time");
+    const liveStatusText = document.getElementById("live-status-text");
+    const controlsPanel = document.getElementById("controls-panel");
+    const btnExitClean = document.getElementById("btn-exit-clean");
+
+    function refreshWidget(reloadLocal = true) {
+      if (reloadLocal) {
+        weeklyOverrides = loadWeeklyOverrides();
+      }
+      if (isLiveMode) {
+        const now = new Date();
+        const day = now.getDay();
+        const mins = now.getHours() * 60 + now.getMinutes();
+        simDayEl.value = String(day);
+        simTimeEl.value = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+        liveStatusText.textContent = "Показывает реальное время";
+        liveStatusText.className = "text-[11px] text-emerald-400";
+        renderWidget(day, mins);
+      } else {
+        const day = Number(simDayEl.value);
+        const mins = toMinutes(simTimeEl.value || "12:20");
+        liveStatusText.textContent = "Режим ручной проверки";
+        liveStatusText.className = "text-[11px] text-amber-400";
+        renderWidget(day, mins);
+      }
+    }
+
+    simDayEl.addEventListener("change", () => {
+      isLiveMode = false;
+      refreshWidget(false);
+    });
+
+    simTimeEl.addEventListener("input", () => {
+      isLiveMode = false;
+      refreshWidget(false);
+    });
+
+    document.getElementById("btn-now").addEventListener("click", () => {
+      isLiveMode = true;
+      refreshWidget(false);
+      showToast("Включено реальное время");
+    });
+
+    function setCleanMode(enabled, hideReturnButton = false) {
+      if (enabled) {
+        controlsPanel.classList.add("hidden");
+        if (!hideReturnButton) btnExitClean.classList.remove("hidden");
+        applyHdMode(true, false);
+      } else {
+        controlsPanel.classList.remove("hidden");
+        btnExitClean.classList.add("hidden");
+      }
+    }
+
+    document.getElementById("btn-clean-mode").addEventListener("click", () => setCleanMode(true, false));
+    btnExitClean.addEventListener("click", () => setCleanMode(false));
+
+    // Инициализация при запуске
+    const savedHd = (() => {
+      try { return localStorage.getItem(STORAGE_HD_KEY) === "1"; } catch (e) { return false; }
+    })();
+
+    if (urlParams.get("hd") === "1" || savedHd) {
+      applyHdMode(true, false);
+    } else {
+      applyHdMode(false, false);
+    }
+
+    if (urlParams.get("widget") === "1") {
+      setCleanMode(true, true);
+    }
+
+    renderSyncPanel();
+    renderEditor();
+    refreshWidget(true);
+    updateCardScale();
+
+    // Если подключено облако (через ?gist=... или сохранено в браузере) — сразу подтягиваем актуальные данные
+    if (getActiveGistId()) {
+      pullFromCloud(true);
+    }
+
+    setInterval(() => {
+      if (isLiveMode) refreshWidget(false);
+    }, 30000);
+  </script>
+</body>
+</html>
